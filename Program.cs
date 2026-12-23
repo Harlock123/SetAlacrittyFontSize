@@ -8,6 +8,13 @@ namespace SetAlacrittyFontSize
     {
         static void Main(string[] args)
         {
+            if (args.Length == 1 && (args[0] == "--version" || args[0] == "-v"))
+            {
+                var version = typeof(Program).Assembly.GetName().Version;
+                System.Console.WriteLine($"SetAlacrittyFontSize {version?.ToString(3)}");
+                return;
+            }
+
 
             if (args.Length == 0)
             {
@@ -105,6 +112,8 @@ namespace SetAlacrittyFontSize
             System.Console.WriteLine("./SetAlacrittyFontSize X ");
             System.Console.WriteLine("");
             System.Console.WriteLine("Where X is the desired Font Size between 6 and 40");
+            System.Console.WriteLine("");
+            System.Console.WriteLine("./SetAlacrittyFontSize --version   prints the version");
 
 
         }

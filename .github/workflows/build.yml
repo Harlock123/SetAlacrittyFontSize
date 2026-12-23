@@ -1,0 +1,139 @@
+# Every push: build, then publish SetAlacrittyFontSize as a self-contained single-file console program for Linux,
+# Windows and macOS (Alacritty keeps its config under the same ApplicationData folder on all three). Pushes to
+# develop refresh the "latest" pre-release, and a v* tag (e.g. v0.1.0) makes a proper release.
+#
+# No workflow artifacts: the account's artifact storage is full, so each job uploads its downloads straight to
+# the release. The Linux job builds Linux and Windows and creates or updates the release; the macOS job then
+# builds the macOS ones on a Mac (so Apple's codesign signs them and the arm64 one can be started) and adds them.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A newer push to the same branch cancels an older run still in progress, so the rolling "latest"
+# release can never be overwritten by an older build that finished later.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Whether this run publishes a release: pushes to develop ("latest") and v* tags.
+  RELEASE: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
+
+jobs:
+  linux-windows:
+    runs-on: ubuntu-24.04  # pinned: ubuntu-latest moves to 26 on 2026-10-19
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.401' # pinned: 10.0.403 won't download (HTTP 409 from Microsoft, 2026-10-25)
+      - name: Build
+        run: dotnet build SetAlacrittyFontSize.csproj -c Release -warnaserror
+      - name: Publish, check and package
+        shell: bash
+        run: |
+          version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' SetAlacrittyFontSize.csproj)"
+          mkdir -p artifacts
+          for rid in linux-x64 linux-arm64 win-x64; do
+            dir="publish/$rid"
+            dotnet publish SetAlacrittyFontSize.csproj -c Release -r "$rid" --self-contained true \
+              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+              -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+              -p:DebugType=none -o "$dir"
+            ls -l "$dir"
+            # One file: everything else is packed inside.
+            [ "$(ls "$dir" | grep -v -e '^SetAlacrittyFontSize\(\.exe\)\?$' | wc -l)" -eq 0 ]
+            if [[ "$rid" == linux-x64 ]]; then
+              out="$("$dir/SetAlacrittyFontSize" --version)"
+              echo "$out"
+              [[ "$out" == "SetAlacrittyFontSize $version" ]]
+            fi
+            cp README.md "$dir/"
+            # Windows gets a zip; Linux a tar.gz, which keeps the executable bit.
+            if [[ "$rid" == win-* ]]; then
+              (cd "$dir" && zip -9 -r "$GITHUB_WORKSPACE/artifacts/SetAlacrittyFontSize-$rid.zip" .)
+            else
+              chmod +x "$dir/SetAlacrittyFontSize"
+              tar -czf "artifacts/SetAlacrittyFontSize-$rid.tar.gz" -C "$dir" .
+            fi
+          done
+          ls -l artifacts
+      - name: Release
+        if: env.RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Retry GitHub API calls a few times: a transient error must not leave a half-done release.
+          retry() { for i in 1 2 3 4; do "$@" && return 0; echo "attempt $i failed: $*" >&2; sleep $((i * 15)); done; return 1; }
+          notes="Built automatically from ${GITHUB_SHA::7} on develop. Untar or unzip, then run ./SetAlacrittyFontSize 14 (Linux, macOS) or SetAlacrittyFontSize.exe 14 (Windows) to set Alacritty's font size to 14. The macOS downloads are added by a second job a few minutes after the others."
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            retry gh release create "$GITHUB_REF_NAME" artifacts/* --title "SetAlacrittyFontSize $GITHUB_REF_NAME" \
+              --notes-file packaging/release-install.md --generate-notes  # how to install, then the changelog
+          elif gh release view latest >/dev/null 2>&1; then
+            # A rolling pre-release of the newest develop build, updated in place and never deleted: replace the
+            # files first (the old release stays usable if this fails), then move the tag, then the notes.
+            retry gh release upload latest artifacts/* --clobber
+            retry gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            retry gh release edit latest --prerelease --target "$GITHUB_SHA" --title "Latest build (develop)" --notes "$notes"
+          else
+            retry gh release create latest artifacts/* --prerelease --target "$GITHUB_SHA" \
+              --title "Latest build (develop)" --notes "$notes"
+          fi
+
+  macos:
+    # After the Linux job, so the release it adds to already exists.
+    needs: [linux-windows]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.401' # pinned: 10.0.403 won't download (HTTP 409 from Microsoft, 2026-10-25)
+      - name: Publish, sign, check and package
+        shell: bash
+        run: |
+          version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' SetAlacrittyFontSize.csproj)"
+          mkdir -p artifacts
+          for rid in osx-arm64 osx-x64; do
+            dir="publish/$rid"
+            dotnet publish SetAlacrittyFontSize.csproj -c Release -r "$rid" --self-contained true \
+              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+              -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+              -p:DebugType=none -o "$dir"
+            ls -l "$dir"
+            [ "$(ls "$dir" | grep -v -e '^SetAlacrittyFontSize$' | wc -l)" -eq 0 ]
+            # A console program, so no .app bundle: the program itself is signed (ad hoc: there's no developer ID).
+            codesign --force --sign - "$dir/SetAlacrittyFontSize"
+            codesign --verify --strict --verbose=2 "$dir/SetAlacrittyFontSize"
+            # The arm64 one runs here (the runner is Apple silicon): it must start and print its version.
+            if [[ "$rid" == osx-arm64 ]]; then
+              out="$("$dir/SetAlacrittyFontSize" --version)"
+              echo "$out"
+              [[ "$out" == "SetAlacrittyFontSize $version" ]]
+            fi
+            cp README.md "$dir/"
+            chmod +x "$dir/SetAlacrittyFontSize"
+            # COPYFILE_DISABLE: no ._ AppleDouble files for the Mac's extended attributes.
+            COPYFILE_DISABLE=1 tar -czf "artifacts/SetAlacrittyFontSize-$rid.tar.gz" -C "$dir" .
+          done
+          ls -l artifacts
+      - name: Add to the release
+        if: env.RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          retry() { for i in 1 2 3 4; do "$@" && return 0; echo "attempt $i failed: $*" >&2; sleep $((i * 15)); done; return 1; }
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="$GITHUB_REF_NAME"; else tag=latest; fi
+          retry gh release upload "$tag" artifacts/* --clobber

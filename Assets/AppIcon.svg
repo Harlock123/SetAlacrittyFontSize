@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- SetAlacrittyFontSize's icon: a terminal window whose letters go from small to large, with an up/down arrow
+       for setting the size, on the dark panel the apps share. The source of AppIcon.ico, AppIcon.png and
+       AppIcon.icns: run make-icons.sh after changing it. AppIcon-small.svg is the same picture with fewer lines,
+       for 24 px and under. -->
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24283b"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b4261"/>
+      <stop offset="1" stop-color="#2f3549"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#panel)"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="51.5" fill="none" stroke="#7aa2f7" stroke-opacity="0.55" stroke-width="5"/>
+
+  <!-- the terminal window -->
+  <rect x="30" y="40" width="196" height="178" rx="18" fill="#1a1b26" stroke="#565f89" stroke-width="5"/>
+  <path d="M30 58 Q30 40 48 40 H208 Q226 40 226 58 V70 H30 Z" fill="url(#bar)"/>
+  <circle cx="52" cy="55" r="6" fill="#f7768e"/>
+  <circle cx="72" cy="55" r="6" fill="#e0af68"/>
+  <circle cx="92" cy="55" r="6" fill="#9ece6a"/>
+
+  <!-- small A, large A: the font size -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M50 196 L70 146 L90 196 M57 179 H83" stroke="#c0caf5" stroke-width="12"/>
+    <path d="M102 196 L140 92 L178 196 M115 162 H165" stroke="#7aa2f7" stroke-width="20"/>
+  </g>
+
+  <!-- up/down: set it -->
+  <path d="M203 112 V176" stroke="#9ece6a" stroke-width="10" stroke-linecap="round"/>
+  <path d="M190 116 L203 96 L216 116 Z M190 172 L203 192 L216 172 Z" fill="#9ece6a" stroke="#9ece6a" stroke-width="6" stroke-linejoin="round"/>
+</svg>
